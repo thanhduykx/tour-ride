@@ -1,0 +1,30 @@
+workflows:
+  tour-ios-test:
+    name: Tour iOS - unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      flutter: 3.50.4
+      xcode: latest
+    scripts:
+      - name: Resolve Flutter dependencies
+        script: flutter pub get
+      - name: Run Flutter tests
+        script: flutter test
+      - name: Compile Tour for a physical iPhone
+        script: flutter build ios --release --no-codesign
+      - name: Package and check unsigned IPA
+        script: |
+          set -euo pipefail
+          app=build/ios/iphoneos/Runner.app
+          test -f "$app/Runner"
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")
+          staging=$(mktemp -d)
+          trap 'rm -rf -- "$staging"' EXIT
+          mkdir -p "$staging/Payload" build/ios/ipa
+          ditto "$app" "$staging/Payload/Runner.app"
+          ipa="$PWD/build/ios/ipa/Tour-$version-unsigned.ipa"
+          (cd "$staging" && zip -qr "$ipa" Payload)
+          unzip -tq "$ipa"
+    artifacts:
+      - build/ios/ipa/*.ipa
