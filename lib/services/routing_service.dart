@@ -67,7 +67,7 @@ class RoutingService {
     RouteProfile profile = RouteProfile.driving,
   }) async {
     // Ưu tiên FOSSGIS (đã có sẵn steps + geojson), fallback sang OSRM demo.
-    return _routeOsrm(
+    return await _routeOsrm(
           base: _fossGISBase,
           origin: origin,
           destination: destination,
@@ -87,9 +87,11 @@ class RoutingService {
     required LatLng destination,
     required RouteProfile profile,
   }) async {
-    final prefix = base == _fossGISBase ? 'routed-${profile.osrmProfile}' : profile.osrmProfile;
+    // FOSSGIS đặt tên profile trước /route/v1, khác với server OSRM demo.
+    final service =
+        base == _fossGISBase ? '$base/routed-${profile.osrmProfile}' : base;
     final uri = Uri.parse(
-      '$base/route/v1/$prefix'
+      '$service/route/v1/${profile.osrmProfile}'
       '/${origin.lng},${origin.lat};${destination.lng},${destination.lat}'
       '?overview=full&geometries=geojson&steps=true',
     );

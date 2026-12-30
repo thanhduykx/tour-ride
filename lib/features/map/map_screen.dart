@@ -154,7 +154,7 @@ class _MapScreenState extends State<MapScreen> {
               const Padding(
                   padding: EdgeInsets.all(16),
                   child:
-                      Text('Xe máy (dùng profile ô tô OSRM — miễn phí, không key).'))),
+                      Text('Xe máy (dùng profile ô tô OSRM — miễn phí, không key).')),
             ]));
     if (!mounted || choice == null) return;
     if (choice == 1) {

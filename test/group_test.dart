@@ -84,40 +84,68 @@ void main() {
     expect(packets, hasLength(2));
     receiver.clock.stop();
   });
-  test('Motorbike route always requests motorcycle and never falls back to car',
-      () async {
-    var calls = 0;
-    final client = MockClient((request) async {
-      calls++;
-      expect(request.url.queryParameters['vehicle'], 'motorcycle');
-      expect(request.url.queryParametersAll['point'], hasLength(2));
-      if (calls == 1) return http.Response('unavailable', 503);
-      return http.Response(
-          jsonEncode({
-            'code': 'OK',
-            'paths': [
-              {
-                'points': {
-                  'coordinates': [
-                    [106.0, 10.0],
-                    [106.1, 10.1]
-                  ]
-                }
-              }
-            ]
-          }),
-          200);
+  group('Keyless OSRM routing', () {
+    http.Response routeFound() => http.Response(
+        jsonEncode({
+          'code': 'Ok',
+          'routes': [
+            {
+              'distance': 1500,
+              'duration': 180,
+              'geometry': {
+                'coordinates': [
+                  [106.0, 10.0],
+                  [106.1, 10.1]
+                ]
+              },
+              'legs': [
+                {'steps': <Object>[]}
+              ]
+            }
+          ]
+        }),
+        200);
+
+    Future<(RouteResult?, List<Uri>)> request(
+        http.Response Function(Uri url) respond) async {
+      final urls = <Uri>[];
+      final service = RoutingService(client: MockClient((request) async {
+        urls.add(request.url);
+        return respond(request.url);
+      }));
+      addTearDown(service.dispose);
+      final result = await service.route(
+          profile: RouteProfile.motorbike,
+          origin: const LatLng(10, 106),
+          destination: const LatLng(10.1, 106.1));
+      return (result, urls);
+    }
+
+    test('Motorbike uses the FOSSGIS car profile without a key', () async {
+      final (result, urls) = await request((_) => routeFound());
+      expect(result?.polyline, hasLength(2));
+      expect(result?.distanceMeters, 1500);
+      expect(urls, hasLength(1));
+      expect(urls.single.host, 'routing.openstreetmap.de');
+      expect(urls.single.path, startsWith('/routed-car/route/v1/car/'));
     });
-    final service = RoutingService(client: client, servicesKey: 'test');
-    addTearDown(service.dispose);
-    Future<RouteResult?> route(RoutingService api) => api.route(
-        origin: const LatLng(10, 106), destination: const LatLng(10.1, 106.1));
-    expect(
-        await route(RoutingService(client: client, servicesKey: '')), isNull);
-    expect(calls, 0);
-    expect(await route(service), isNull);
-    expect(calls, 1);
-    expect((await route(service))?.polyline.length, 2);
-    expect(calls, 2);
+
+    test('Falls back to the OSRM demo server when FOSSGIS fails', () async {
+      final (result, urls) = await request((url) =>
+          url.host == 'routing.openstreetmap.de'
+              ? http.Response('unavailable', 503)
+              : routeFound());
+      expect(result?.polyline, hasLength(2));
+      expect(urls.map((url) => url.host),
+          ['routing.openstreetmap.de', 'router.project-osrm.org']);
+      expect(urls.last.path, startsWith('/route/v1/car/'));
+    });
+
+    test('Returns null when both servers fail', () async {
+      final (result, urls) =
+          await request((_) => http.Response('unavailable', 503));
+      expect(result, isNull);
+      expect(urls, hasLength(2));
+    });
   });
 }
