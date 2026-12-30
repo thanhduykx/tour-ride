@@ -2,37 +2,29 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import '../core/api_config.dart';
 import 'geocoding_service.dart';
 
 enum RouteProfile { driving, motorbike, walking }
 
 extension RouteProfileX on RouteProfile {
-  String get osrmName {
+  /// OSRM chỉ có 3 profile: car / bike / foot.
+  /// Xe máy đi theo đường ô tô (cùng mặt đường) — không cần key riêng nào.
+  String get osrmProfile {
     switch (this) {
       case RouteProfile.driving:
-        return 'driving';
       case RouteProfile.motorbike:
-        throw UnsupportedError('Motorcycle routing requires VIETMAP');
+        return 'car';
       case RouteProfile.walking:
-        return 'walking';
+        return 'foot';
     }
   }
 
-  /// Tên vehicle cho VietMap Route v4.
-  String get vietmapVehicle {
-    switch (this) {
-      case RouteProfile.driving:
-        return 'car';
-      case RouteProfile.motorbike:
-        return 'motorcycle';
-      case RouteProfile.walking:
-        throw UnsupportedError('Walking is unavailable on Route v4');
-    }
-  }
+  /// Profile bike của FOSSGIS tránh đường cao tốc — gần với luật xe máy VN hơn,
+  /// nhưng tốc độ tính cho xe đạp nên ETA lệch; dùng khi muốn tránh cao tốc.
+  String get osrmBikeProfile => 'bike';
 }
 
-/// Kết quả chỉ đường từ OSRM.
+/// Kết quả chỉ đường.
 class RouteResult {
   final List<LatLng> polyline;
   final double distanceMeters;
@@ -54,106 +46,50 @@ class RouteResult {
   double get durationMinutes => durationSeconds / 60;
 }
 
-/// Chỉ đường qua OSRM public server (miễn phí).
+/// Chỉ đường hoàn toàn miễn phí, KHÔNG cần key nào:
+/// 1. FOSSGIS OSRM (server công khai của dự án OpenStreetMap) — ổn định.
+/// 2. OSRM demo (router.project-osrm.org) — dự phòng.
+/// Không phụ thuộc VietMap Route v4.
 class RoutingService {
   final http.Client _client;
-  final String servicesKey;
-  RoutingService(
-      {http.Client? client, this.servicesKey = ApiConfig.vietmapServicesKey})
-      : _client = client ?? http.Client();
+
+  /// Server FOSSGIS: https://routing.openstreetmap.de (đã test, không key).
+  static const String _fossGISBase = 'https://routing.openstreetmap.de';
+
+  /// Server demo chính thức của dự án OSRM — dự phòng.
+  static const String _demoBase = 'https://router.project-osrm.org';
+
+  RoutingService({http.Client? client}) : _client = client ?? http.Client();
 
   Future<RouteResult?> route({
     required LatLng origin,
     required LatLng destination,
-    RouteProfile profile = RouteProfile.motorbike,
+    RouteProfile profile = RouteProfile.driving,
   }) async {
-    if (profile == RouteProfile.motorbike && servicesKey.isEmpty) return null;
-    if (profile != RouteProfile.walking && servicesKey.isNotEmpty) {
-      final result = await _routeVietmap(
-          origin: origin, destination: destination, profile: profile);
-      if (profile == RouteProfile.motorbike || result != null) return result;
-    }
+    // Ưu tiên FOSSGIS (đã có sẵn steps + geojson), fallback sang OSRM demo.
     return _routeOsrm(
-        origin: origin, destination: destination, profile: profile);
+          base: _fossGISBase,
+          origin: origin,
+          destination: destination,
+          profile: profile,
+        ) ??
+        _routeOsrm(
+          base: _demoBase,
+          origin: origin,
+          destination: destination,
+          profile: profile,
+        );
   }
 
-  /// VietMap Route v4 — dữ liệu đường bộ VN chính chủ, có chỉ dẫn tiếng Việt,
-  /// xe máy thật. Hạn mức trial: 1.500 req/ngày.
-  Future<RouteResult?> _routeVietmap({
-    required LatLng origin,
-    required LatLng destination,
-    required RouteProfile profile,
-  }) async {
-    final uri = Uri.parse(
-      '${ApiConfig.vietmapRouteUrl}'
-      '?apikey=${Uri.encodeComponent(servicesKey)}'
-      '&point=${origin.lat},${origin.lng}'
-      '&point=${destination.lat},${destination.lng}'
-      '&vehicle=${profile.vietmapVehicle}'
-      '&points_encoded=false',
-    );
-    try {
-      final res = await _client.get(uri).timeout(const Duration(seconds: 15));
-      if (res.statusCode != 200) return null;
-
-      final json = jsonDecode(res.body) as Map<String, dynamic>;
-      if (json['code'] != 'OK') return null;
-      final paths =
-          (json['paths'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
-      if (paths.isEmpty) return null;
-      final path = paths.first;
-
-      final points = path['points'];
-      List<LatLng> coords;
-      if (points is Map<String, dynamic>) {
-        coords = ((points['coordinates'] as List?) ?? const [])
-            .cast<List>()
-            .map((c) =>
-                LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()))
-            .toList(growable: false);
-      } else {
-        return null;
-      }
-      if (coords.length < 2) return null;
-
-      final instructions =
-          (path['instructions'] as List?)?.cast<Map<String, dynamic>>() ??
-              const [];
-      final steps = <String>[];
-      final stepPoints = <LatLng>[];
-      for (final ins in instructions) {
-        final text = (ins['text'] as String?)?.trim() ?? '';
-        if (text.isEmpty) continue;
-
-        // interval [start, end] chỉ mục trong mảng tọa độ -> điểm lượt rẽ.
-        final interval = (ins['interval'] as List?)?.cast<num>() ?? const [];
-        if (interval.isNotEmpty) {
-          final idx = interval.first.toInt().clamp(0, coords.length - 1);
-          steps.add(text);
-          stepPoints.add(coords[idx]);
-        }
-      }
-
-      return RouteResult(
-        polyline: coords,
-        distanceMeters: (path['distance'] as num?)?.toDouble() ?? 0,
-        durationSeconds: ((path['time'] as num?)?.toDouble() ?? 0) / 1000,
-        steps: steps,
-        stepPoints: stepPoints,
-      );
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// OSRM public server (fallback, miễn phí, không key).
   Future<RouteResult?> _routeOsrm({
+    required String base,
     required LatLng origin,
     required LatLng destination,
     required RouteProfile profile,
   }) async {
+    final prefix = base == _fossGISBase ? 'routed-${profile.osrmProfile}' : profile.osrmProfile;
     final uri = Uri.parse(
-      '${ApiConfig.osrmBase}/route/v1/${profile.osrmName}'
+      '$base/route/v1/$prefix'
       '/${origin.lng},${origin.lat};${destination.lng},${destination.lat}'
       '?overview=full&geometries=geojson&steps=true',
     );
@@ -199,8 +135,6 @@ class RoutingService {
             stepPoints.add(
               LatLng((loc[1] as num).toDouble(), (loc[0] as num).toDouble()),
             );
-          }
-          if (loc != null && loc.length >= 2) {
             steps.add(_viInstruction(type, modifier, name, distance));
           }
         }
@@ -218,8 +152,7 @@ class RoutingService {
     }
   }
 
-  String _viInstruction(
-      String type, String modifier, String name, int distance) {
+  String _viInstruction(String type, String modifier, String name, int distance) {
     final road = name.isEmpty ? '' : ' vào $name';
     final dist = ' (đi ${_fmtDistance(distance)})';
     switch (type) {
@@ -235,6 +168,10 @@ class RoutingService {
             return 'Rẽ trái nhẹ$road$dist';
           case 'slight right':
             return 'Rẽ phải nhẹ$road$dist';
+          case 'sharp left':
+            return 'Rẽ trái gấp$road$dist';
+          case 'sharp right':
+            return 'Rẽ phải gấp$road$dist';
           default:
             return 'Rẽ$road$dist';
         }

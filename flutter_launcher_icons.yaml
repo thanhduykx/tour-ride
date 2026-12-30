@@ -1,0 +1,6 @@
+# Sinh toàn bộ icon iOS từ 1 ảnh 1024x1024 (chạy: dart run flutter_launcher_icons)
+flutter_launcher_icons:
+  image_path: "assets/icon/app_icon.png"
+  ios: true
+  remove_alpha_ios: true   # Apple bắt buộc icon không có alpha cho App Store
+  android: false

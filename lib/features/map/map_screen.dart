@@ -125,37 +125,6 @@ class _MapScreenState extends State<MapScreen> {
       return;
     }
 
-    if (_routing.servicesKey.isEmpty) {
-      var typed = '';
-      final key = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Chỉ đường xe máy'),
-          content: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text(
-                'Nhập khóa VIETMAP có quyền Route v4. Khóa chỉ dùng trong phiên bản đồ này.'),
-            TextField(
-                obscureText: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration:
-                    const InputDecoration(labelText: 'Khóa dịch vụ VIETMAP'),
-                onChanged: (value) => typed = value.trim()),
-          ])),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx), child: const Text('Hủy')),
-            FilledButton(
-                onPressed: () => Navigator.pop(ctx, typed),
-                child: const Text('Tìm tuyến xe máy')),
-          ],
-        ),
-      );
-      if (!mounted || key == null || key.isEmpty) return;
-      _routing.dispose();
-      _routing = RoutingService(servicesKey: key);
-    }
     final route = await _routing.route(
       profile: RouteProfile.motorbike,
       origin: origin.toLatLng(),
@@ -163,14 +132,10 @@ class _MapScreenState extends State<MapScreen> {
     );
     if (!mounted) return;
     if (route == null) {
-      if (!ApiConfig.hasServicesKey) {
-        _routing.dispose();
-        _routing = RoutingService();
-      }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content: Text(
-                'Chưa lấy được tuyến xe máy. Kiểm tra mạng và quyền API.')),
+            content:
+                Text('Chưa lấy được tuyến. Kiểm tra kết nối mạng.')),
       );
       return;
     }
@@ -188,7 +153,8 @@ class _MapScreenState extends State<MapScreen> {
                   child: const Text('Dẫn đường trực tuyến')),
               const Padding(
                   padding: EdgeInsets.all(16),
-                  child: Text('Xe máy • VIETMAP. Tuân thủ biển báo thực tế.')),
+                  child:
+                      Text('Xe máy (dùng profile ô tô OSRM — miễn phí, không key).'))),
             ]));
     if (!mounted || choice == null) return;
     if (choice == 1) {

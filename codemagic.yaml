@@ -1,0 +1,101 @@
+workflows:
+  tour-ios-test:
+    name: Tour iOS - unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      flutter: 3.50.4
+      xcode: latest
+    scripts:
+      - name: Resolve Flutter dependencies
+        script: flutter pub get
+      - name: Generate app icons from assets/icon/app_icon.png
+        script: |
+          set -euo pipefail
+          if [[ -f assets/icon/app_icon.png ]]; then
+            dart run flutter_launcher_icons
+          else
+            echo "app_icon.png missing — keeping default icons."
+          fi
+      - name: Run Flutter tests
+        script: flutter test
+      - name: Compile Tour for a physical iPhone
+        script: flutter build ios --release --no-codesign
+      - name: Package and check unsigned IPA
+        script: |
+          set -euo pipefail
+          app=build/ios/iphoneos/Runner.app
+          test -f "$app/Runner"
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")
+          staging=$(mktemp -d)
+          trap 'rm -rf -- "$staging"' EXIT
+          mkdir -p "$staging/Payload" build/ios/ipa
+          ditto "$app" "$staging/Payload/Runner.app"
+          ipa="$PWD/build/ios/ipa/Tour-$version-unsigned.ipa"
+          (cd "$staging" && zip -qr "$ipa" Payload)
+          unzip -tq "$ipa"
+    artifacts:
+      - build/ios/ipa/*-unsigned.ipa
+  tour-ios-ad-hoc:
+    name: Tour iOS - signed Ad Hoc IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      flutter: 3.50.4
+      xcode: latest
+      ios_signing:
+        distribution_type: ad_hoc
+        bundle_identifier: vn.tour.tourRide
+    scripts:
+      - name: Resolve dependencies and run tests
+        script: |
+          set -euo pipefail
+          flutter pub get
+          if [[ -f assets/icon/app_icon.png ]]; then
+            dart run flutter_launcher_icons
+          else
+            echo "app_icon.png missing — keeping default icons."
+          fi
+          flutter test
+      - name: Apply Apple provisioning profile
+        script: xcode-project use-profiles
+      - name: Export signed IPA
+        script: flutter build ipa --release --export-options-plist="$HOME/export_options.plist"
+      - name: Verify the exported profile and Nearby entitlements
+        script: |
+          set -euo pipefail
+          shopt -s nullglob
+          ipas=(build/ios/ipa/*.ipa)
+          [[ ${#ipas[@]} -eq 1 ]]
+          staging=$(mktemp -d)
+          trap 'rm -rf -- "$staging"' EXIT
+          unzip -q "${ipas[0]}" -d "$staging"
+          apps=("$staging"/Payload/*.app)
+          [[ ${#apps[@]} -eq 1 ]]
+          codesign --verify --deep --strict "${apps[0]}"
+          codesign -d --entitlements - "${apps[0]}" > "$staging/signed.plist"
+          security cms -D -i "${apps[0]}/embedded.mobileprovision" > "$staging/profile.plist"
+          python3 - "$staging" "${apps[0]}" <<'PY'
+          import plistlib, sys
+          from pathlib import Path
+
+          staging, app = map(Path, sys.argv[1:])
+          signed = plistlib.loads((staging / "signed.plist").read_bytes())
+          profile = plistlib.loads((staging / "profile.plist").read_bytes())
+          info = plistlib.loads((app / "Info.plist").read_bytes())
+          bundle_id = info["CFBundleIdentifier"]
+          if bundle_id != "vn.tour.tourRide":
+              sys.exit("Unexpected bundle identifier.")
+          if not profile.get("ProvisionedDevices"):
+              sys.exit("The profile contains no registered test iPhone.")
+          profile_entitlements = profile.get("Entitlements", {})
+          for key in ("com.apple.developer.networking.HotspotConfiguration",
+                      "com.apple.developer.networking.wifi-info"):
+              if signed.get(key) is not True or profile_entitlements.get(key) is not True:
+                  sys.exit(f"Missing required Nearby entitlement: {key}")
+          if not signed.get("application-identifier", "").endswith("." + bundle_id):
+              sys.exit("Signing identity does not match Tour.")
+          print(f"Verified Tour {info['CFBundleShortVersionString']} signed Ad Hoc IPA.")
+          PY
+    artifacts:
+      - build/ios/ipa/*.ipa
