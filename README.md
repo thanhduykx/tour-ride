@@ -9,7 +9,7 @@
 | Bản đồ và tìm điểm đến | Bản đồ nền OpenFreeMap qua MapLibre. Tra cứu địa điểm bằng VietMap khi có khóa dịch vụ hoặc Nominatim. |
 | Chỉ đường | VietMap hỗ trợ tuyến xe máy khi có khóa. OSRM phục vụ tuyến ô tô. |
 | Tuyến ngoại tuyến | Lưu tuyến, chỉ dẫn và dữ liệu camera đã tải. Khi mất mạng, ứng dụng hiển thị sơ đồ tuyến và vị trí GPS. |
-| Đàm thoại nhóm | Tạo phòng hoặc tham gia bằng mã. Android có chế độ tìm máy gần qua Google Nearby Connections. Chế độ Wi-Fi nội bộ dùng được trên Android và iOS. |
+| Đàm thoại nhóm | Tạo phòng hoặc tham gia bằng mã. Android và iOS có chế độ thử nghiệm tìm máy gần qua Google Nearby Connections. Cả hai cũng có chế độ Wi-Fi nội bộ. |
 | Âm thanh | Nhấn để nói, tùy chọn kích hoạt mic theo ngưỡng âm lượng và phát nhạc từ tệp trên máy. |
 
 Dữ liệu camera lấy từ OpenStreetMap qua Overpass và có thể thiếu. Tầm kết nối, thoại giữa Android và iOS và hoạt động khi khóa màn hình cần được kiểm tra trên thiết bị thật.
@@ -26,7 +26,7 @@ flutter devices
 flutter run
 ```
 
-Nếu có nhiều thiết bị, dùng `flutter run -d ID_THIET_BI`. Để thử thoại, mở app trên ít nhất hai máy và cấp quyền mic. Chế độ tìm máy gần cần Android có Google Play services, Bluetooth và Wi-Fi. Với chế độ Wi-Fi nội bộ, cho các máy kết nối cùng mạng và cấp quyền mạng cục bộ trên iOS.
+Nếu có nhiều thiết bị, dùng `flutter run -d ID_THIET_BI`. Để thử thoại, mở app trên ít nhất hai máy và cấp quyền mic. Chế độ tìm máy gần cần Bluetooth và Wi-Fi. Android cần Google Play services. Trên iOS, Xcode tải NearbyConnections qua Swift Package Manager. Khi ký để cài lên iPhone, cấu hình Hotspot Configuration và Access Wi-Fi Information cho App ID và provisioning profile. Với chế độ Wi-Fi nội bộ, cho các máy kết nối cùng mạng và cấp quyền mạng cục bộ trên iOS.
 
 ### Cấu hình bản đồ và chỉ đường
 

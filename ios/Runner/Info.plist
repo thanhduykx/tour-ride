@@ -2,9 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>NSBonjourServices</key><array><string>_tourvoice._udp</string></array>
-    <key>NSMicrophoneUsageDescription</key><string>Giữ nút để nói với thành viên cùng Wi-Fi.</string>
-    <key>NSLocationWhenInUseUsageDescription</key><string>Dùng GPS để theo tuyến và báo camera gần tuyến.</string>
+    <key>NSBonjourServices</key><array><string>_tourvoice._udp</string><string>_CE4021E2C2B3._tcp</string></array>
+    <key>NSBluetoothAlwaysUsageDescription</key><string>Tìm điện thoại trong đoàn qua Bluetooth.</string>
+    <key>UIBackgroundModes</key><array><string>audio</string><string>bluetooth-central</string><string>bluetooth-peripheral</string></array>
+    <key>NSMicrophoneUsageDescription</key><string>Dùng mic tai nghe để nói với đoàn khi bật bộ đàm, kể cả lúc khóa màn hình.</string>
+    <key>NSLocationWhenInUseUsageDescription</key><string>Dùng GPS để theo tuyến và cho phép kết nối Wi-Fi trực tiếp với thiết bị trong đoàn.</string>
     <key>NSLocalNetworkUsageDescription</key><string>Kết nối bộ đàm với điện thoại cùng Wi-Fi.</string>
 
 	<key>CADisableMinimumFrameDurationOnPhone</key>

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'voice_gate.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -34,7 +35,7 @@ class _IntercomState extends State<Intercom> with WidgetsBindingObserver {
   bool lockedMode = false, enabling = false, retrying = false;
   int attempt = 0;
   String? selected;
-  bool useNearby = Platform.isAndroid,
+  bool useNearby = Platform.isAndroid || Platform.isIOS,
       isHost = false,
       asking = false,
       strongWind = true;
@@ -71,6 +72,7 @@ class _IntercomState extends State<Intercom> with WidgetsBindingObserver {
       }
       var gate = VoiceGate(strong: strongWind);
       var resetGate = false;
+      if (Platform.isIOS) await mic.ios?.manageAudioSession(false);
       final stream = await mic.startStream(const RecordConfig(
           encoder: AudioEncoder.pcm16bits,
           sampleRate: 16000,
@@ -132,7 +134,9 @@ class _IntercomState extends State<Intercom> with WidgetsBindingObserver {
     liveMic = null;
     talking = false;
     room?.release();
-    mic.stop().catchError((Object e) => null);
+    mic.stop().then((_) async {
+      if (Platform.isIOS) await mic.ios?.manageAudioSession(true);
+    }).catchError((Object e) {});
     bridge.invokeMethod('disable').catchError((Object e) => null);
     audioPriority();
   }
@@ -178,7 +182,8 @@ class _IntercomState extends State<Intercom> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (Platform.isAndroid) bridge.setMethodCallHandler(platformEvent);
+    if (Platform.isAndroid || Platform.isIOS)
+      bridge.setMethodCallHandler(platformEvent);
   }
 
   void audioPriority() {
@@ -279,6 +284,11 @@ class _IntercomState extends State<Intercom> with WidgetsBindingObserver {
       var granted = false;
       try {
         granted = await NearbyRadio.permissions();
+        if (granted &&
+            Platform.isIOS &&
+            await Geolocator.checkPermission() == LocationPermission.denied) {
+          await Geolocator.requestPermission();
+        }
       } catch (_) {
         granted = false;
       }
@@ -416,7 +426,7 @@ class _IntercomState extends State<Intercom> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    if (Platform.isAndroid) bridge.setMethodCallHandler(null);
+    if (Platform.isAndroid || Platform.isIOS) bridge.setMethodCallHandler(null);
     noPeers?.cancel();
     retry?.cancel();
     selected = null;
@@ -440,7 +450,7 @@ class _IntercomState extends State<Intercom> with WidgetsBindingObserver {
             'Cho người ngồi sau hoặc khi đã đỗ xe. Mỗi lần một người nói.'),
         const SizedBox(height: 16),
         if (selected == null) ...[
-          if (Platform.isAndroid)
+          if (Platform.isAndroid || Platform.isIOS)
             SegmentedButton<bool>(
                 segments: const [
                   ButtonSegment(
@@ -464,7 +474,7 @@ class _IntercomState extends State<Intercom> with WidgetsBindingObserver {
           Padding(
               padding: const EdgeInsets.symmetric(vertical: 14),
               child: Text(useNearby
-                  ? 'Bật Bluetooth và Wi-Fi trên Android có Google Play services. Một máy tạo phòng và ở gần cả đoàn để chuyển tiếp thoại. Các máy khác nhập mã, app tự tìm nhau.'
+                  ? 'Bật Bluetooth và Wi-Fi trên cả hai hệ. Android cần Google Play services. Khi thử iPhone cùng Android, ưu tiên Android tạo phòng. Nhập cùng mã đoàn để tự tìm nhau.'
                   : 'Kết nối chung Wi-Fi hoặc điểm phát nội bộ. Mỗi máy dùng cùng mã đoàn.')),
           FilledButton.icon(
               onPressed: asking
@@ -507,7 +517,7 @@ class _IntercomState extends State<Intercom> with WidgetsBindingObserver {
                   : '${listeners + 1} máy trong đoàn • $listeners máy khác'),
           TextButton(
               onPressed: () => setState(leave), child: const Text('Rời phòng')),
-          if (Platform.isAndroid)
+          if (Platform.isAndroid || Platform.isIOS)
             SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Lọc gió mạnh'),
@@ -517,7 +527,7 @@ class _IntercomState extends State<Intercom> with WidgetsBindingObserver {
                 onChanged: lockedMode || enabling
                     ? null
                     : (enabled) => setState(() => strongWind = enabled)),
-          if (Platform.isAndroid)
+          if (Platform.isAndroid || Platform.isIOS)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Bộ đàm khi khóa màn hình'),
